@@ -41,8 +41,9 @@ off; the general thresholds remain.
 
 ## How it updates
 
-A GitHub Actions workflow (`.github/workflows/update.yml`) checks every 30 minutes while a new AMPS
-run is due (09:00-12:00 and 21:00-00:30 UTC; runs finish about 10 h after 00/12 UTC).
+A GitHub Actions workflow (`.github/workflows/update.yml`) checks every 30 minutes around the clock
+(runs finish about 10 h after 00/12 UTC; GitHub skips or delays many scheduled checks, so they are
+not limited to the hours a run is due).
 `publish.py` reads the previous state from the `gh-pages` branch, fetches only the few hundred kB
 of AMPS GRIB it needs (HTTP byte ranges), makes the charts, notes and station check, rebuilds the
 page (the last 8 runs = 4 days) and force-pushes `gh-pages` as a single commit. A monthly
