@@ -527,8 +527,6 @@ def plot(site, p, rows, cycle, png):
     # clouds on the shaded axis (altitude on the right), snow bars on a twin axis on top (left)
     ax[1].contourf(tn, zg / 1000, C, levels=[85, 95, 100, 105, 300],
                    colors=["#e4e4e4", "#bdbdbd", "#8c8c8c", "#5e5e5e"], zorder=2, alpha=0.95)
-    ax[1].scatter(tn, a["cldbase"] / 1000, marker="_", s=180, lw=2.4, color="#ff7f00", zorder=5,
-                  label="cloud base")
     ax[1].set_ylim(0, 9)
     c2 = ax[1].twinx()                     # (twinx resets the host's ticks to the left)
     ax[1].yaxis.tick_right(); ax[1].yaxis.set_label_position("right")
@@ -538,7 +536,16 @@ def plot(site, p, rows, cycle, png):
     c2.bar(tn[1:] - 3 / 48, a["apcp"][1:], width=0.11, color="#0050ff", zorder=6, label="snow (mm water, 3 h)")
     c2.set_ylim(0, pmax)
     c2.set_ylabel("Precipitation (mm / 3 h)")
-    h1, l1 = ax[1].get_legend_handles_labels(); h2, l2 = c2.get_legend_handles_labels()
+    # cloud base on top of the snow bars (requested by RINGS, Dec 2026): drawn on the twin axis, which
+    # lies above ax[1], but in altitude units (ax[1]'s data transform), with a dark edge to stand out
+    import matplotlib.patheffects as pe
+    cb = c2.scatter(tn, a["cldbase"] / 1000, marker="_", s=180, lw=2.4, color="#ff7f00", zorder=7,
+                    transform=ax[1].transData, label="cloud base",
+                    path_effects=[pe.Stroke(linewidth=4.6, foreground="#3b2000"), pe.Normal()])
+    c2.set_ylim(0, pmax)
+    h2, l2 = c2.get_legend_handles_labels()
+    h1, l1 = [cb], ["cloud base"]
+    h2, l2 = [h for h in h2 if h is not cb], [l for h, l in zip(h2, l2) if h is not cb]
     from matplotlib.patches import Patch
     ax[1].legend(h1 + h2 + [Patch(color="#a6a6a6")], l1 + l2 + ["cloud likely (humidity ≥ ice saturation; light = moist)"],
                  loc="upper left", fontsize=9, ncol=3, framealpha=0.85)
