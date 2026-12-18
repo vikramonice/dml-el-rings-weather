@@ -27,7 +27,8 @@ was on the ice shelf ~17 km north of depot 43D, so its rules serve the shelf sit
   snow       daily total (mm water ~ cm of snow); >= 0.5 mm flagged; >= 2 mm on the shelf:
              mark depots and instruments.
 Confidence from AMPS itself:
-  run-to-run  the same day in the previous AMPS run (12 h older)
+  run-to-run  the same day in the previous AMPS run (12 h older; if that run was skipped, the
+              newest older one within 48 h, named in the note)
   lead time   forecast day 4 and later: "lower confidence"
 
 Outputs (outputs/field/amps/):  <cycle>_<site>_summary.json  (and text on stdout)
@@ -94,20 +95,28 @@ def parse(text):
     return A
 
 
+PREV_MAX_H = 48          # compare with an older run up to 48 h back when the 12-h-older one is missing
+
+
 def previous(cycle, slug):
-    """AMPS series of the run 12 h before `cycle`, or None."""
-    prev = (dt.datetime.strptime(cycle, "%Y%m%d%H") - dt.timedelta(hours=12)).strftime("%Y%m%d%H")
-    f = OUT / ("%s_%s.csv" % (prev, slug))
-    if f.exists():
-        return prev, parse(f.read_text())
+    """(cycle, series) of the newest run older than `cycle` for this site, normally the one 12 h
+    before; when that run was skipped (the scheduler misses some), the newest older run within
+    PREV_MAX_H. (None, None) if there is none."""
+    c0 = dt.datetime.strptime(cycle, "%Y%m%d%H")
+    found = {}
+    for f in OUT.glob("??????????_%s.csv" % slug):
+        found.setdefault(f.name[:10], lambda f=f: f.read_text())
     man = OUT / "viewer_manifest.json"
     if man.exists():
         for r in json.loads(man.read_text()):
-            if r["cycle"] == prev:
-                for s in r["sites"]:
-                    if s["slug"] == slug and s.get("csv"):
-                        return prev, parse(s["csv"])
-    return prev, None
+            for s in r["sites"]:
+                if s["slug"] == slug and s.get("csv"):
+                    found.setdefault(r["cycle"], lambda s=s: s["csv"])
+    older = [c for c in found if c < cycle and c0 - dt.datetime.strptime(c, "%Y%m%d%H") <= dt.timedelta(hours=PREV_MAX_H)]
+    if not older:
+        return None, None
+    prev = max(older)
+    return prev, parse(found[prev]())
 
 
 def dir8(deg):
@@ -394,7 +403,10 @@ def day_summary(day, A, P, prev_label, lead_day, slug):
 def summarise(cycle, slug, start):
     A = parse((OUT / ("%s_%s.csv" % (cycle, slug))).read_text())
     prev, P = previous(cycle, slug)
-    pl = dt.datetime.strptime(prev, "%Y%m%d%H").strftime("%d %b %H UTC")
+    pl = None
+    if prev:
+        age = int((dt.datetime.strptime(cycle, "%Y%m%d%H") - dt.datetime.strptime(prev, "%Y%m%d%H")).total_seconds() // 3600)
+        pl = dt.datetime.strptime(prev, "%Y%m%d%H").strftime("%d %b %H UTC") + ("" if age == 12 else ", %d h older" % age)
     c0 = dt.datetime.strptime(cycle, "%Y%m%d%H")
     d = dt.datetime(start.year, start.month, start.day)
     days = []

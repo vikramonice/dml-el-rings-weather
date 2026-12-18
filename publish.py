@@ -37,6 +37,23 @@ def run(script, *args, check=True):
 SEASON_END = "2027-03-01"          # updates stop after February 2027 (or earlier, on request)
 
 
+def check_notes(out, cycle):
+    """Problems that must stop a publish: every site of the run needs its chart and CSV, and its
+    notes (when written) must name that same site and run. Returns a list of problems."""
+    bad = []
+    for s in json.loads((out / ("%s_sites.json" % cycle)).read_text()):
+        slug = s["slug"]
+        for f in ("%s_%s.png" % (cycle, slug), "%s_%s.csv" % (cycle, slug)):
+            if not (out / f).exists():
+                bad.append("missing " + f)
+        sj = out / ("%s_%s_summary.json" % (cycle, slug))
+        if sj.exists():
+            g = json.loads(sj.read_text(encoding="utf-8"))
+            if g.get("site") != slug or g.get("cycle") != cycle:
+                bad.append("%s notes say site=%s run=%s" % (slug, g.get("site"), g.get("cycle")))
+    return bad
+
+
 def main():
     global ENV
     import datetime as _dt
@@ -66,14 +83,18 @@ def main():
     if rebuild:
         run("amps_viewer_build.py", "build")
     else:
-        p = run("amps_meteogram.py")
-        m = re.search(r"cycle (\d{10})", p.stdout)
+        # ask for the newest complete run first: a check with nothing new then costs a few small
+        # requests to UCAR, not a full download and seven charts
+        m = re.search(r"latest cycle (\d{10})", run("amps_meteogram.py", "--latest").stdout)
         if not m:
-            raise SystemExit("no cycle found in amps_meteogram.py output")
+            raise SystemExit("no cycle found in amps_meteogram.py --latest output")
         cycle = m.group(1)
         if cycle in have:
             print("already up to date:", cycle)
             return
+        p = run("amps_meteogram.py", "--cycle", cycle)
+        if "cycle %s" % cycle not in p.stdout:
+            raise SystemExit("amps_meteogram.py did not report cycle %s" % cycle)
         # check-only points (Syowa): keep their CSV for the station check, last 8 runs
         vf = out / "verify_fc.json"
         vfc = json.loads(vf.read_text()) if vf.exists() else {}
@@ -81,6 +102,9 @@ def main():
         vf.write_text(json.dumps(dict(sorted(vfc.items())[-8:]), indent=0))
         if run("amps_summary.py", "--cycle", cycle, check=False).returncode:
             print("WARNING: guidance text failed; the page works without it")
+        bad = check_notes(out, cycle)
+        if bad:
+            raise SystemExit("not published, charts or notes do not match their site: " + "; ".join(bad))
         if run("amps_verify.py", check=False).returncode:
             print("WARNING: station check failed; earlier records kept")
         urls = {}

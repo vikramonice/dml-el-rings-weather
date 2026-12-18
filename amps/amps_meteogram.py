@@ -6,15 +6,15 @@ Enderby Land (DML/EL): PEA, W1, S17 (skiway near Syowa) and points E1-E4, west t
 Copied from the MINIS meteogram site (vikramonice/minis-weather) on 26 Oct 2026.
 
 AMPS publishes the WRF output as GRIB1 at https://www2.mmm.ucar.edu/rt/amps/wrf_grib/<cycle>/
-with an .idx byte inventory per file. The 8 km Antarctic grid (d2) has a grid point 0.7 km
-from the terminal lake. A full d2 file is ~270 MB per forecast hour, so this script does NOT
-download files: it reads the .idx, then fetches only the header and the few bytes holding the
-value at each site (HTTP multi-range requests). A whole 5-day meteogram for all sites costs
-~100 kB of download - fine over Starlink at camp.
+with an .idx byte inventory per file (8 km Antarctic grid, d2). A full d2 file is ~270 MB per
+forecast hour, so this script does NOT download files: it reads the .idx, then fetches only the
+header and the few bytes holding the value at each site (HTTP multi-range requests). A whole
+5-day meteogram for all sites costs ~100 kB of download.
 
 Fields, every 3 h to +120 h:
   2 m temperature, 2 m RH (-> dew point), 10 m wind (rotated grid -> true), wind chill,
-  mean-sea-level pressure, 3-h precipitation (mm water equivalent), cloud-base height,
+  mean-sea-level pressure, 3-h precipitation (mm water equivalent), cloud-base height (AMPS gives
+  it above the ground; the chart and CSV add the ground height for altitude above sea level),
   and humidity on 12 pressure levels (975-300 hPa) -> cloud-by-altitude panel (RH w.r.t. ice),
   wind aloft at 850, 700 and 500 hPa (shown as numbers and arrows only, no interpretation).
 Layout after meteoblue (day/night shading, temperature fill, cloud layers, wind arrows),
@@ -24,9 +24,10 @@ Outputs (outputs/field/amps/):
   latest_<site>.png           phone-sized meteogram, newest cycle
   <cycle>_<site>.png / .csv   archive
 
-Run (icepyx2 env):
+Run (publish.py does this; by hand):
     python amps_meteogram.py                 newest complete cycle, default sites
     python amps_meteogram.py --cycle 2026101700
+    python amps_meteogram.py --latest                 print the newest complete cycle only
     python amps_meteogram.py --site "Camp" -70.30 12.25     add/override a site (lat lon)
 """
 import argparse
@@ -368,7 +369,11 @@ def fetch(cycle, pts):
             rows.append(dict(time=t0 + dt.timedelta(hours=h), fh=h, t2=T, td2=td, rh2=r["rh2"], wchill=wc,
                              wspd=spd, wdir=float(np.degrees(np.arctan2(-ue, -vn)) % 360), u=ue, v=vn,
                              mslp=r["mslp"] / 100, apcp=max(r["apcp"], 0.0) if h else 0.0,
-                             cldbase=cb if 0 < cb < 8990 else np.nan,     # 9000 m = no cloud in AMPS
+                             # cloud-base height as AMPS gives it: above the model ground (values below
+                             # the ground height at PEA and S17 ruled out sea level; Dec 2026). 9000 = no cloud.
+                             # The chart's altitude axis is above sea level, so it plots cldbase_asl.
+                             cldbase_agl=cb if 0 < cb < 8990 else np.nan,
+                             cldbase_asl=cb + r["zsfc"] if 0 < cb < 8990 else np.nan,
                              zsfc=r["zsfc"], prof=prof,
                              # wettest level in the lowest 1.5 km (RH over ice, %): low cloud for amps_summary.py
                              rhi_low=max([q for z, q in prof if z - r["zsfc"] < 1500] or [np.nan]),
@@ -539,7 +544,7 @@ def plot(site, p, rows, cycle, png):
     # cloud base on top of the snow bars (requested by RINGS, Dec 2026): drawn on the twin axis, which
     # lies above ax[1], but in altitude units (ax[1]'s data transform), with a dark edge to stand out
     import matplotlib.patheffects as pe
-    cb = c2.scatter(tn, a["cldbase"] / 1000, marker="_", s=180, lw=2.4, color="#ff7f00", zorder=7,
+    cb = c2.scatter(tn, a["cldbase_asl"] / 1000, marker="_", s=180, lw=2.4, color="#ff7f00", zorder=7,
                     transform=ax[1].transData, label="cloud base",
                     path_effects=[pe.Stroke(linewidth=4.6, foreground="#3b2000"), pe.Normal()])
     c2.set_ylim(0, pmax)
@@ -623,7 +628,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cycle")
     ap.add_argument("--site", nargs=3, action="append", metavar=("NAME", "LAT", "LON"))
+    ap.add_argument("--latest", action="store_true",
+                    help="only print the newest complete cycle and stop (a few small requests, no data)")
     a = ap.parse_args()
+    if a.latest:
+        print("latest cycle", latest_cycle())
+        return
     cycle = a.cycle or latest_cycle()
     sites = default_sites()
     for n, la, lo in a.site or []:

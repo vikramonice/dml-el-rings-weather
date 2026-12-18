@@ -10,21 +10,20 @@ reports only. No katabatic tally: those thresholds were Maitri's.
 Observations: SYNOP reports from Ogimet (https://www.ogimet.com, free, one request per
 station per update).
 
-Forecast compared with each Maitri report: the AMPS Maitri value from the newest run that was
-already on the page at that time (run start + 10 h <= report time), i.e. what the field team
-actually saw. Runs come from viewer_manifest.json, which embeds each run's CSV; the comparison is
-stored when the run is still there and never changed afterwards. Novolazarevskaya has no AMPS
-site of its own; its reports are kept as a second view of the same katabatic wind.
+Forecast compared with each Syowa report: the AMPS value at Syowa's grid point from the newest run
+that was already on the page at that time (its recorded publish time; runs from before Dec 2026:
+run start + 10 h), i.e. what the field team could actually see. Runs come from
+viewer_manifest.json and verify_fc.json; the comparison is stored when the run is still there and
+never changed afterwards. Molodezhnaya has no AMPS point of its own; its reports are shown alongside.
 
 Stored in outputs/field/amps/verify.json (embedded in the page; `amps_viewer_build.py seed`
 recovers it from the live page), last 120 days:
   records   one per station and report time: observed temperature, wind speed/direction, cloud
-            (oktas), MSL pressure; for Maitri also the AMPS forecast, its run and lead time
+            (oktas), MSL pressure; for Syowa also the AMPS forecast, its run and lead time
   stats     last 7 days and whole record: temperature and wind bias (AMPS - observed) and mean
-            absolute error; katabatic nights (00 and 06 UTC reports, wind >= 7 m/s from 150-260 deg):
-            caught, missed, false alarms
+            absolute error (the katabatic tally of the MINIS copy is off here)
 
-Run (icepyx2 env), after `amps_viewer_build.py seed` in the cloud job:
+Run by publish.py after the notes; by hand:
     python amps_verify.py [--days 3]
 """
 import argparse
@@ -102,7 +101,7 @@ def decode(line):
 
 # ------------------------------------------------------------------ AMPS forecasts on the page
 def amps_series():
-    """{cycle: {time string: row}} for the Maitri-type sites, from the viewer manifest."""
+    """{cycle: {slug: {time string: row}}} for the stations with an AMPS point, from the manifest."""
     man = OUT / "viewer_manifest.json"
     runs = json.loads(man.read_text()) if man.exists() else []
     vf = OUT / "verify_fc.json"                     # check-only points (Syowa): {cycle: {slug: csv}}
@@ -118,9 +117,24 @@ def amps_series():
     return out
 
 
-def forecast_for(t, slug, series):
-    """Value the page showed for time t: newest run with start + 10 h <= t."""
-    ok = [c for c in series if dt.datetime.strptime(c, "%Y%m%d%H") + dt.timedelta(hours=AVAILABLE_AFTER) <= t
+def on_page():
+    """{cycle: datetime the run went on the page}. Runs added since Dec 2026 carry their publish
+    time; older ones count as on the page 10 h after their start. A run not yet in the manifest
+    (the one being added now) is on the page from now, so it is never credited to earlier reports."""
+    man = OUT / "viewer_manifest.json"
+    out = {}
+    for r in (json.loads(man.read_text()) if man.exists() else []):
+        p = r.get("published")
+        out[r["cycle"]] = (dt.datetime.strptime(p, "%Y-%m-%d %H:%M") if p else
+                           dt.datetime.strptime(r["cycle"], "%Y%m%d%H") + dt.timedelta(hours=AVAILABLE_AFTER))
+    return out
+
+
+def forecast_for(t, slug, series, avail=None, now=None):
+    """Value the page showed for time t: newest run that was on the page at t."""
+    avail = avail or {}
+    now = now or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    ok = [c for c in series if avail.get(c, now) <= t
           and slug in series[c] and t.strftime("%Y-%m-%d %H:%M") in series[c][slug]]
     if not ok:
         return None
@@ -164,6 +178,7 @@ def main():
     old = json.loads(VERIFY.read_text()) if VERIFY.exists() else {}
     recs = {(r["st"], r["t"]): r for r in old.get("records", [])}
     series = amps_series()
+    avail = on_page()
     errors = []
     for st in STATIONS:
         try:
@@ -181,7 +196,7 @@ def main():
     # attach forecasts where missing and the run is still in the manifest (never overwrite)
     for (st, t), r in recs.items():
         if st in FC_SLUG and not r.get("fc"):
-            fc = forecast_for(dt.datetime.strptime(t, "%Y-%m-%d %H:%M"), FC_SLUG[st], series)
+            fc = forecast_for(dt.datetime.strptime(t, "%Y-%m-%d %H:%M"), FC_SLUG[st], series, avail, now)
             if fc:
                 r["fc"] = fc
     cut = (now - dt.timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d %H:%M")

@@ -116,7 +116,7 @@ A **day** is the eight 3-hourly values ending within that UTC day (03, 06, … 2
 | **Pressure falling** | Fall ≥ **4 hPa in 12 h** | "Falling fast … A sign of worsening weather." · amber | Handbook: falling pressure precedes depressions. **4 hPa/12 h: our choice** |
 | **Classic storm arrival** | Fall ≥ 4 hPa **and** warming ≥ **5 °C** in the same 12 h | "With … warming: the classic sign of a depression arriving. Expect wind to rise." | Handbook: pressure falls while the surface inversion breaks up and it warms. **5 °C: our choice** |
 | **Clearing** | Rise ≥ **4 hPa in 12 h** | "Rising fast … After a storm this usually means wind easing and skies clearing." | Handbook. **4 hPa: our choice** |
-| **Last run** | Same day in the AMPS run 12 h older: strongest wind within **3 m/s** and snow (≥ 0.5 mm) yes/no the same | "Consistent with this run" or "Changed: wind stronger now … Treat as uncertain" · amber if changed | General forecasting practice: a hazard seen in both runs is more trustworthy. **3 m/s: our choice** |
+| **Last run** | Same day in the AMPS run 12 h older (if that run was skipped, the newest older run within 48 h, named with its age): strongest wind within **3 m/s** and snow (≥ 0.5 mm) yes/no the same | "Consistent with this run" or "Changed: wind stronger now … Treat as uncertain" · amber if changed | General forecasting practice: a hazard seen in both runs is more trustworthy. **3 m/s: our choice** |
 | **Lead time** | Forecast day 4 and 5 | "lower confidence (forecast day 4)" | Model errors grow with lead time |
 
 **Site note** (shown once per site):

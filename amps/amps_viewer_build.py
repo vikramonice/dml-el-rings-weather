@@ -1,15 +1,12 @@
 """
 amps_viewer_build.py
 ====================
-Builds the "MINIS Meteograms" web viewer (a claude.ai Artifact page) from the runs made by
-amps_meteogram.py. The page embeds a small run list (site names, coordinates, CSV numbers,
-image URLs); the PNGs themselves live in the Artifact's asset store.
-
-Update cycle (done by Claude Code, which can upload to the Artifact):
+Builds the "DML/EL RINGS Meteograms" page (GitHub Pages) from the runs made by amps_meteogram.py.
+The page embeds the run list (site names, coordinates, CSV numbers, notes, chart paths); the PNGs
+sit next to it in runs/. publish.py runs it; by hand:
   1. python amps_meteogram.py                      -> outputs/field/amps/<cycle>_*.png/.csv/_sites.json
-  2. upload the new PNGs as Artifact assets        -> a {png filename: asset url} map saved as JSON
+  2. a {png filename: url} map saved as JSON        (publish.py: runs/<png>)
   3. python amps_viewer_build.py add <cycle> <urls.json>
-  4. republish outputs/field/amps/viewer/index.html to the same Artifact URL
 
     python amps_viewer_build.py add 2026101700 urls.json     add/replace a run, rebuild
     python amps_viewer_build.py build                        rebuild from the manifest only
@@ -32,7 +29,7 @@ TEMPLATE = _HERE / "amps_viewer_template.html"
 MAP_SRC = os.environ.get("AMPS_MAP_SRC", "/_blob/6b9da01cf3da5a52adb149e87a5a49e4")   # artifact asset; "map.jpg" on GitHub Pages
 MAP_JSON = _HERE / "amps_sites_map_web.json"           # site positions on that image (amps_site_map.py)
 KEEP = 8                                   # runs kept in the viewer (4 days at 2 runs/day)
-# along the route, Maitri to MN_04 (also the numbering on the site map)
+# site order on the page and the numbering on the site map
 ORDER = ["pea", "w1", "s17", "e1", "e2", "e3", "e4"]          # west to east, as the flights go from Syowa
 
 
@@ -43,7 +40,10 @@ def load():
 def add(cycle, urls_json):
     urls = json.loads(Path(urls_json).read_text())
     sites = json.loads((AMPS / ("%s_sites.json" % cycle)).read_text())
-    run = {"cycle": cycle, "sites": []}
+    import datetime as dt
+    # when the run went on the page: the station check compares each report with the run the
+    # team could actually see then (amps_verify.py)
+    run = {"cycle": cycle, "published": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M"), "sites": []}
     for s in sorted(sites, key=rank):
         png = "%s_%s.png" % (cycle, s["slug"])
         if png not in urls:
@@ -53,7 +53,10 @@ def add(cycle, urls_json):
         # optional: AMPS guidance text (amps_summary.py)
         sj = AMPS / ("%s_%s_summary.json" % (cycle, s["slug"]))
         if sj.exists():
-            s["summary"] = json.loads(sj.read_text(encoding="utf-8"))
+            g = json.loads(sj.read_text(encoding="utf-8"))
+            if g.get("site") != s["slug"] or g.get("cycle") != cycle:       # never show one site's notes under another
+                raise SystemExit("notes for %s/%s say site=%s run=%s" % (s["slug"], cycle, g.get("site"), g.get("cycle")))
+            s["summary"] = g
         run["sites"].append(s)
     runs = [r for r in load() if r["cycle"] != cycle] + [run]
     runs = sorted(runs, key=lambda r: r["cycle"], reverse=True)[:KEEP]
@@ -98,7 +101,7 @@ def seed(page):
     import re
     html = Path(page).read_text(encoding="utf-8")
     m = re.search(r'<script id="runs" type="application/json">(.*?)</script>', html, re.S)
-    runs = json.loads(m.group(1).replace("<\/", "</")) if m else []
+    runs = json.loads(m.group(1).replace("<\\/", "</")) if m else []
     AMPS.mkdir(parents=True, exist_ok=True)
     MANIFEST.write_text(json.dumps(runs, indent=1))
     print("seeded", len(runs), "runs:", [r["cycle"] for r in runs])
